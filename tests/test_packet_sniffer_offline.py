@@ -33,10 +33,12 @@ _SNIFFER = packet_sniffer.SNIFFER
 
 
 class DecoderTablesTests(unittest.TestCase):
-    """The four tables are the source's, which is what every answer below is built from."""
+    """The six tables are the source's, which is what every answer below is built from."""
 
     def test_the_tables_are_the_sources(self) -> None:
         self.assertEqual(len(packet_sniffer.STOC_HEADER_NAMES), 247)
+        self.assertEqual(len(packet_sniffer.CTOS_DESCRIBED_LABELS), 44)
+        self.assertEqual(len(packet_sniffer.STOC_DESCRIBED_LABELS), 165)
         self.assertEqual(len(packet_sniffer.GENERIC_VALUE_IDS), 13)
         self.assertEqual(len(packet_sniffer.KNOWN_CTOS_LENGTHS), 12)
         self.assertEqual(len(packet_sniffer.NAME_RE_STOC_HEADERS), 15)
@@ -55,6 +57,13 @@ class DecoderTablesTests(unittest.TestCase):
         self.assertEqual(_SNIFFER.get_packet_name("StoC", 0xFFFF), "0xFFFF")
         self.assertEqual(_SNIFFER.get_packet_name("CToS", 0x1234), "0x1234")
         self.assertEqual(_SNIFFER.get_packet_name("CToS", 0x39), "INTERACT_LIVING")
+
+    def test_a_header_with_no_name_falls_back_to_its_described_label(self) -> None:
+        """A dictionary name wins; the described label fills in only where there is none."""
+
+        self.assertEqual(_SNIFFER.get_packet_name("StoC", 0x0072), "HERO_ACTIVATE")
+        self.assertEqual(_SNIFFER.get_packet_name("CToS", 0x000A), "CLIENT_SYSTEM_INFORMATION")
+        self.assertEqual(_SNIFFER.get_packet_name("StoC", 0x01E1), "PARTY_SEARCH_TYPE")
 
 
 class DirectionTests(unittest.TestCase):

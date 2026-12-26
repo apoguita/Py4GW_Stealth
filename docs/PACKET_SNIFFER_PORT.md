@@ -11,7 +11,7 @@ Sources read for it:
 
 | Source | File | Shape |
 | --- | --- | --- |
-| Reforged | `Py4GWCoreLib/PacketSniffer.py` | 564 lines: 5 module constants, one frozen dataclass `PacketLogEntry`, `class PacketSniffer` (21 methods, 2 class attributes), module-level `SNIFFER` |
+| Reforged | `Py4GWCoreLib/PacketSniffer.py` | 784 lines: 7 module constants, one frozen dataclass `PacketLogEntry`, `class PacketSniffer` (21 methods, 2 class attributes), module-level `SNIFFER` |
 | Reforged | `Py4GWCoreLib/enums_src/Packet_enums.py` | `CTO_OPCODES` (118 entries) — already ported here as `py4gw/enums_src/packet_enums.py` |
 | Native | `include/GW/packet_sniffer/packet_sniffer.h` | 60 lines: `PacketDirection`, `PacketLogEntry`, three bounds constants, 11 free functions, `SendPacketFn`, `ResolveCToSSendTarget` |
 | Native | `src/GW/packet_sniffer/packet_sniffer.cpp` | 229 lines: the StoC callback over all headers, the CToS detour, lifecycle |
@@ -32,12 +32,12 @@ Reforged; it drives `initialize` → `get_logs`/`clear_logs` → `terminate` and
 
 - **The facade** — `initialize`, `terminate`, `get_logs`, `clear_logs` and the `_normalize_direction` /
   `_convert_entry` helpers — is a thin wrapper over `PyPacketSniffer.PacketSniffer.instance()`
-  (`PacketSniffer.py:326-369`, `:387-396`). Ten lines of body each. Every one of them is a call
+  (`PacketSniffer.py:546-589`, `:607-616`). Ten lines of body each. Every one of them is a call
   across the process boundary into a runtime that is loaded in the client.
 - **The decoder** — `get_packet_name`, `decode_packet`, and the seven private formatters behind it
-  (`PacketSniffer.py:371-561`) — never touches the client at all. It is `struct` unpacking over bytes
-  already in hand and three lookup tables in the module. **That half has no dependency on this
-  project's capability layer at all**, and it is ~330 of the 564 lines.
+  (`PacketSniffer.py:591-781`) — never touches the client at all. It is `struct` unpacking over bytes
+  already in hand and five lookup tables in the module. **That half has no dependency on this
+  project's capability layer at all**, and it is ~330 of the 784 lines; most of the rest is the name tables.
 
 So the port has one real capability question (the capture path) and one large pure-Python transcription.
 
@@ -111,9 +111,9 @@ Constants to transcribe as written: `STOC_HEADER_NAMES` (**247** entries), `GENE
 (**13**), `KNOWN_CTOS_LENGTHS` (**12**), `NAME_RE_STOC_HEADERS` (**15**), `PacketDirection = Literal['CToS','StoC']`.
 
 Two source details to keep rather than tidy: `_utf16le_preview`'s f-string nests double quotes inside
-double quotes (`f"@{offset}='{"".join(chars)}'"`, line 471 — PEP 701 syntax, fine on this project's
+double quotes (`f"@{offset}='{"".join(chars)}'"`, line 691 — PEP 701 syntax, fine on this project's
 3.12/3.13), and `_decode_stoc_packet` gates header `0x0127` on `len(raw) >= 180` while reading a field
-at `180` and `188` (lines 517-518). Both are the source's; neither is a defect to fix here.
+at `180` and `188` (lines 737-738). Both are the source's; neither is a defect to fix here.
 
 ## 4. What this project already has underneath it
 
@@ -228,7 +228,7 @@ Each is a named capability with the source line that requires it. None is a boun
 
 | Piece | Where | What it is |
 | --- | --- | --- |
-| the facade and the decoder | `py4gw/packet_sniffer.py` | Reforged's file, transcribed: 5 constants (247 + 13 + 12 + 15 entries), `PacketLogEntry`, `PacketSniffer` (22 names), `SNIFFER`. `PyPacketSniffer` is imported under the name Reforged imports it by (`PacketSniffer.py:7`) |
+| the facade and the decoder | `py4gw/packet_sniffer.py` | Reforged's file, transcribed: 7 constants (247 + 44 + 165 + 13 + 12 + 15 entries), `PacketLogEntry`, `PacketSniffer` (22 names), `SNIFFER`. `PyPacketSniffer` is imported under the name Reforged imports it by (`PacketSniffer.py:7`) |
 | `PyPacketSniffer` | `py4gw/native_src/packets/py_packet_sniffer.py` | native's module: `PacketDirection`, `PacketLogEntry` (+ its `__repr__`), `LogPacket`/`GetLogs*`/`ClearLogs*`, `Initialize`/`Terminate` and the two pairs, `ResolveCToSSendTarget`, and the 12-member `PacketSniffer` facade |
 | the capture width | `shared_block.py` (`VERSION = 7`, `EVENT_SIZE = 8192`, `EVENT_CAPTURE_*`) | a record carries up to 4096 bytes of the packet it is about; `EventRecord.capture` is that copy |
 | the inbound stub | `payload.build_packet_stub(..., capture=PacketCapture)` | computes native's walked size **in the client** — template width, plus a nested struct's stride times the repeat count read out of the packet — then copies `min(size, cap)` bytes |
