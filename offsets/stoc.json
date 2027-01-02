@@ -6,6 +6,24 @@
       "mask": "xxxxxxxxxxxx",
       "offset": "-0x6",
       "section": "text"
+    },
+    "decoder_dispatch_return": {
+      "pattern": "\\x8B\\x46\\x18\\xFF\\x75\\x0C\\x8B\\x48\\x08\\x8D\\x86\\x00\\x00\\x00\\x00\\x50\\xFF\\xD1",
+      "mask": "xxxxxxxxxxx????xxx",
+      "offset": "0x12",
+      "section": "text"
+    },
+    "decoder_buffer_displacement": {
+      "pattern": "\\x8B\\x46\\x18\\xFF\\x75\\x0C\\x8B\\x48\\x08\\x8D\\x86\\x00\\x00\\x00\\x00\\x50\\xFF\\xD1",
+      "mask": "xxxxxxxxxxx????xxx",
+      "offset": "0xB",
+      "section": "text"
+    },
+    "decoder_cursor_displacement": {
+      "pattern": "\\x89\\x86\\x00\\x00\\x00\\x00\\x8D\\x86\\x00\\x00\\x00\\x00\\x89\\x46",
+      "mask": "xx????xx????xx",
+      "offset": "0xE",
+      "section": "text"
     }
   },
   "resolvers": {
@@ -13,6 +31,23 @@
       "steps": [
         { "name": "scan_pointer_ref", "op": "scan", "pattern": "handler_table_pointer", "out": "pointer_ref" },
         { "name": "deref_ptr", "op": "dereference", "in": "pointer_ref", "out": "final" }
+      ]
+    },
+    "decoder_return_addr": {
+      "steps": [
+        { "name": "scan_dispatch", "op": "scan", "pattern": "decoder_dispatch_return", "out": "final" }
+      ]
+    },
+    "decoder_buffer_offset": {
+      "steps": [
+        { "name": "scan_buffer", "op": "scan", "pattern": "decoder_buffer_displacement", "out": "ref" },
+        { "name": "read_buffer", "op": "read_u32", "in": "ref", "out": "final" }
+      ]
+    },
+    "decoder_cursor_offset": {
+      "steps": [
+        { "name": "scan_cursor", "op": "scan", "pattern": "decoder_cursor_displacement", "out": "ref" },
+        { "name": "read_cursor", "op": "read_u32", "in": "ref", "out": "final" }
       ]
     }
   }

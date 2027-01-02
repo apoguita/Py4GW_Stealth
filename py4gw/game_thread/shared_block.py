@@ -503,9 +503,19 @@ class PacketCapture:
     nested_stride: int = 0
     repeat_offset: int = -1
     cap: int = EVENT_CAPTURE_SIZE
+    #: Where the client's message decoder returns to after calling a handler, or zero when it was not
+    #: found. A stub called from there has the decoder's own buffer as its packet.
+    decoder_return: int = 0
+    #: From such a packet to the decoder's write cursor, which is at the end of the message.
+    cursor_displacement: int = 0
 
     def __post_init__(self) -> None:
         """Reject a capture whose parts cannot describe a packet."""
+
+        if not 0 <= self.decoder_return <= 0xFFFFFFFF:
+            raise ValueError("decoder_return must be a 32-bit address")
+        if not -(2**31) <= self.cursor_displacement < 2**31:
+            raise ValueError("cursor_displacement must fit in a signed 32-bit value")
 
         for name in ("fixed_bytes", "nested_stride", "repeat_offset", "cap"):
             value = getattr(self, name)

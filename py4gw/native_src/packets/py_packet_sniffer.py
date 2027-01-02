@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import ctypes
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 
 from ...client import require_client
@@ -265,11 +265,43 @@ def InitializeStoC() -> bool:
         descriptors, _field_count = read_template(bridge.access, table.entry(header))
         captures[header] = describe_template(descriptors, K_MAX_STOC_PACKET_BUFFER)
 
+    captures = with_decoder_cursor(captures, _decoder_cursor(client))
     bridge.install_packets(table_address, {}, captures)
     _register_handler()
     _stoc_captures.update(captures)
     _stoc_initialized = True
     return True
+
+
+def _decoder_cursor(client) -> tuple[int, int] | None:
+    """Find the client's decoder: where it calls a handler from, and its cursor relative to the packet.
+
+    Found by pattern in the attached client, so it is not tied to one build. ``None`` when a pattern
+    does not resolve or the offsets make no sense, and the sizes are then computed from the templates.
+    """
+
+    names = ("decoder_return_addr", "decoder_buffer_offset", "decoder_cursor_offset")
+    if not all(client.resolves(f"stoc.{name}") for name in names):
+        return None
+    returns_to, buffer, cursor = (client._resolve(f"stoc.{name}") for name in names)
+    cursor &= 0xFF  # a one-byte displacement
+    if not 0 < cursor < buffer <= 0xFFFF:
+        return None
+    return returns_to, cursor - buffer
+
+
+def with_decoder_cursor(
+    captures: dict[int, PacketCapture], decoder: tuple[int, int] | None
+) -> dict[int, PacketCapture]:
+    """Give each capture the decoder's cursor, when it was found."""
+
+    if decoder is None:
+        return captures
+    returns_to, displacement = decoder
+    return {
+        header: replace(capture, decoder_return=returns_to, cursor_displacement=displacement)
+        for header, capture in captures.items()
+    }
 
 
 def _register_handler() -> None:

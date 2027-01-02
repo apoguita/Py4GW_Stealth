@@ -316,7 +316,8 @@ class TemplateWalkTests(unittest.TestCase):
     def test_a_trailing_nested_struct_hands_the_repeat_to_the_stub(self) -> None:
         # header, agent id, then a nested struct of two words
         capture = describe_template((0x1, 0x0, 0xC, 0x4, 0x4))
-        self.assertEqual(capture.fixed_bytes, 8)
+        # the count word at 8 is part of the struct, so the fixed width runs past it
+        self.assertEqual(capture.fixed_bytes, 8 + 4)
         self.assertEqual(capture.nested_stride, 8)
         self.assertEqual(capture.repeat_offset, 8)
         self.assertTrue(capture.has_nested_struct)
@@ -452,6 +453,54 @@ class CaptureStubTests(unittest.TestCase):
             self.assertEqual(call(packet.address), 1)
         return block.event(block.header().event_taken % sb.EVENT_DEPTH)
 
+    def from_decoder(self, block: _Block, cursor_past: int, called_from_decoder: bool = True):
+        """Run the stub as the client's decoder does: from a known address, cursor beside the packet.
+
+        The packet is a header, one word, the element count and two elements, 20 bytes; the walk gives
+        20 and the cursor is set ``cursor_past`` bytes past the packet's start.
+        """
+
+        memory = _Buffer(ctypes.create_string_buffer(600))
+        packet = memory.address + 64
+        body = struct.pack("<5I", self.HEADER, 0xAA, 2, 0x11111111, 0x22222222)
+        memory.write(64, body + bytes(44))
+        memory.write(0, struct.pack("<I", packet + cursor_past))
+        # push dword [esp+4]; mov eax, stub; call eax; add esp, 4; ret
+        with _Code(bytes(15)) as caller:
+            capture = sb.PacketCapture(
+                fixed_bytes=12,
+                nested_stride=4,
+                repeat_offset=8,
+                decoder_return=caller.address + (11 if called_from_decoder else 0),
+                cursor_displacement=-64,
+            )
+            code = payload.build_packet_stub(block.address, self.HEADER, 0, 0, capture=capture)
+            with _Code(code) as stub:
+                thunk = (
+                    b"\xff\x74\x24\x04\xb8"
+                    + struct.pack("<I", stub.address)
+                    + b"\xff\xd0\x83\xc4\x04\xc3"
+                )
+                ctypes.memmove(caller.address, thunk, len(thunk))
+                call = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)(caller.address)
+                self.assertEqual(call(packet), 1)
+        return block.event(block.header().event_taken % sb.EVENT_DEPTH)
+
+    def test_the_decoders_cursor_gives_the_size(self) -> None:
+        # a cursor that disagrees with the walk shows which of the two was used
+        event = self.from_decoder(_Block(), 28)
+        self.assertEqual(event.arg1, 28)
+        self.assertEqual(len(event.capture), 28)
+
+    def test_another_caller_is_walked(self) -> None:
+        event = self.from_decoder(_Block(), 28, called_from_decoder=False)
+        self.assertEqual(event.arg1, 20)
+
+    def test_a_cursor_that_makes_no_sense_is_walked(self) -> None:
+        for past in (0, -8, sb.K_MAX_COMPUTED_PACKET_BYTES + 4):
+            with self.subTest(past=past):
+                self.assertEqual(self.from_decoder(_Block(), past).arg1, 20)
+
     def outbound(self, block: _Block, size: int, packet: _Buffer) -> sb.BlockHeader:
         """Run the send capture the way the hooker's stub calls it.
 
@@ -501,6 +550,20 @@ class CaptureStubTests(unittest.TestCase):
 
         self.assertEqual(event.arg1, 4 + 3 * 8)
         self.assertEqual(len(event.capture), 4 + 3 * 8)
+
+    def test_a_nested_message_is_captured_to_its_last_element(self) -> None:
+        """An item record lost its last modifier: the width left out the count word."""
+
+        block = _Block()
+        packet = _Buffer(ctypes.create_string_buffer(600))
+        # header, one word, the element count, two one-word elements
+        body = struct.pack("<5I", self.HEADER, 0xAA, 2, 0x11111111, 0x22222222)
+        packet.write(0, body)
+
+        event = self.inbound(block, packet, describe_template((0x1, 0x4, 0xC, 0x4)))
+
+        self.assertEqual(event.arg1, len(body))
+        self.assertEqual(event.capture, body)
 
     def test_a_walk_that_cannot_finish_answers_a_bare_header(self) -> None:
         """``uint32_t size = sizeof(PacketBase)`` is what native falls back to (``:240``)."""
