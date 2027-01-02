@@ -56,6 +56,7 @@ from .shared_block import (
     CommandRecord,
     CommandState,
     DATA_REGION_OFFSET,
+    EVENT_CAPTURE_SIZE,
     K_MAX_COMPUTED_PACKET_BYTES,
     Operation,
     PACKET_BASE_SIZE,
@@ -234,9 +235,11 @@ def _covers(stub: PacketStub, words: int, capture: PacketCapture | None) -> bool
     return stub.capture is not None
 
 
-#: ``kMaxStoCPacketBuffer`` (``packet_sniffer.h:28``): how much of an inbound packet the sniffer
-#: keeps, whatever its walked size says.
-K_MAX_STOC_PACKET_BUFFER = 512
+#: How much of an inbound packet the sniffer keeps, whatever its walked size says. **This differs
+#: from the source:** ``kMaxStoCPacketBuffer`` (``packet_sniffer.h:28``) is 512, which cuts content
+#: from messages longer than that (the map's file list, ``0x0197``, is 1032 bytes). The event record
+#: already has room for ``EVENT_CAPTURE_SIZE`` bytes, the outbound bound, so inbound uses it too.
+K_MAX_STOC_PACKET_BUFFER = EVENT_CAPTURE_SIZE
 
 #: The element count that precedes an array's storage in the client's message struct.
 ARRAY_COUNT_SIZE = 4

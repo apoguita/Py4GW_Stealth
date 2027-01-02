@@ -63,8 +63,8 @@ MAGIC = 0x4B4C4253
 #: fit in, so it is larger and every offset after the event region moved.
 #:
 #: 7: an event record gained a bounded copy of a packet's own **bytes**, which is the packet
-#: sniffer's capture: up to 512 bytes of an inbound packet and up to 4096 of an outbound one
-#: (``packet_sniffer.cpp:28-30``). The word copy is still the 18 words it was — a listener's own
+#: sniffer's capture: up to 4096 bytes of a packet. Native keeps 512 of an inbound one
+#: (``packet_sniffer.cpp:28-30``); this keeps 4096 in both directions. The word copy is still the 18 words it was — a listener's own
 #: fields — and the byte copy is a third area with its own length word, because a packet's size is
 #: counted in bytes and not in words. A record has to be a power of two for the slot shift, so it
 #: became 8192 and every offset after the event region moved again.
@@ -130,10 +130,10 @@ EVENT_WORDS = 18
 EVENT_WORDS_OFFSET = EVENT_TEXT_OFFSET + EVENT_TEXT_SIZE
 EVENT_WORDS_SIZE = EVENT_WORDS * 4
 
-#: How many **bytes of a packet** an event carries: the packet sniffer's capture. The two bounds are
-#: native's own — ``kMaxStoCPacketBuffer = 512`` for an inbound packet and
-#: ``kMaxReasonableCToSPacketSize = 4096`` for an outbound one (``packet_sniffer.cpp:28-30``) — so an
-#: outbound packet needs the whole 4096 and the room is the larger of the two.
+#: How many **bytes of a packet** an event carries: the packet sniffer's capture. Native's bounds
+#: are ``kMaxStoCPacketBuffer = 512`` inbound and ``kMaxReasonableCToSPacketSize = 4096`` outbound
+#: (``packet_sniffer.cpp:28-30``). The room is the larger, and inbound uses all of it too, because 512
+#: cut content from longer messages.
 #:
 #: The copy is taken **inside the client**, in the call that was handed the packet, for the same
 #: reason the word copy is: a packet is the client's own buffer and it is reused for the next one.
@@ -494,9 +494,9 @@ class PacketCapture:
       keeps its repeat count. Zero and ``-1`` for a template with no nested struct.
 
     The stub computes ``fixed_bytes + repeat * nested_stride`` in the client, which is the size
-    native's walk produces, and copies ``min(that, cap)`` bytes of the packet. ``cap`` is native's
-    own bound for the direction: ``kMaxStoCPacketBuffer = 512`` inbound and
-    ``kMaxReasonableCToSPacketSize = 4096`` outbound (``packet_sniffer.cpp:28-30``).
+    native's walk produces, and copies ``min(that, cap)`` bytes of the packet. ``cap`` is
+    ``EVENT_CAPTURE_SIZE`` unless a caller lowers it. Native's bounds are 512 inbound and 4096
+    outbound (``packet_sniffer.cpp:28-30``).
     """
 
     fixed_bytes: int = 0

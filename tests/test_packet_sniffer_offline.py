@@ -291,7 +291,7 @@ class TemplateWalkTests(unittest.TestCase):
         capture = describe_template((0x1, 0x0, 0x1, 0x2))
         self.assertEqual(capture.fixed_bytes, 4 + 4 + 4 + 8)
         self.assertFalse(capture.has_nested_struct)
-        self.assertEqual(capture.cap, 512)
+        self.assertEqual(capture.cap, sb.EVENT_CAPTURE_SIZE)
 
     def test_a_template_sized_region_uses_its_count(self) -> None:
         # string16 with count 3 (bits 8-23) is six bytes; array32 with count 2 is its four-byte
