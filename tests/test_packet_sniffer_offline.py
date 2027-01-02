@@ -316,7 +316,8 @@ class TemplateWalkTests(unittest.TestCase):
     def test_a_trailing_nested_struct_hands_the_repeat_to_the_stub(self) -> None:
         # header, agent id, then a nested struct of two words
         capture = describe_template((0x1, 0x0, 0xC, 0x4, 0x4))
-        self.assertEqual(capture.fixed_bytes, 8)
+        # the count word at 8 is part of the struct, so the fixed width runs past it
+        self.assertEqual(capture.fixed_bytes, 8 + 4)
         self.assertEqual(capture.nested_stride, 8)
         self.assertEqual(capture.repeat_offset, 8)
         self.assertTrue(capture.has_nested_struct)
@@ -501,6 +502,20 @@ class CaptureStubTests(unittest.TestCase):
 
         self.assertEqual(event.arg1, 4 + 3 * 8)
         self.assertEqual(len(event.capture), 4 + 3 * 8)
+
+    def test_a_nested_message_is_captured_to_its_last_element(self) -> None:
+        """An item record lost its last modifier: the width left out the count word."""
+
+        block = _Block()
+        packet = _Buffer(ctypes.create_string_buffer(600))
+        # header, one word, the element count, two one-word elements
+        body = struct.pack("<5I", self.HEADER, 0xAA, 2, 0x11111111, 0x22222222)
+        packet.write(0, body)
+
+        event = self.inbound(block, packet, describe_template((0x1, 0x4, 0xC, 0x4)))
+
+        self.assertEqual(event.arg1, len(body))
+        self.assertEqual(event.capture, body)
 
     def test_a_walk_that_cannot_finish_answers_a_bare_header(self) -> None:
         """``uint32_t size = sizeof(PacketBase)`` is what native falls back to (``:240``)."""

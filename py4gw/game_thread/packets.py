@@ -390,8 +390,14 @@ def describe_template(descriptors: Sequence[int], cap: int = K_MAX_STOC_PACKET_B
                         "stoc_methods.cpp:225-226)."
                     )
                 stride += _field_width(nested_kind, (nested >> 8) & 0xFFFF)
+            # The element count precedes the elements in the client's struct, and Native's walk steps
+            # over it before replaying them (``stoc_methods.cpp:231-232``). Without it every such
+            # message is captured four bytes short - an item loses its last modifier.
             return PacketCapture(
-                fixed_bytes=offset, nested_stride=stride, repeat_offset=offset, cap=cap
+                fixed_bytes=offset + ARRAY_COUNT_SIZE,
+                nested_stride=stride,
+                repeat_offset=offset,
+                cap=cap,
             )
 
         offset += _field_width(kind, count)
