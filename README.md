@@ -507,3 +507,10 @@ are still the gap — the callback kinds cover what the
 two hooks report, and no ported context consumes either yet — which is why a member
 needing its source's callback is not ported yet rather than returning a value.
 
+
+## Packet sniffer: messages that end in a repeated group
+
+Observed 2027-01-02 on client build 39167. The Python size walk left out the four-byte element count
+that the source steps over (`stoc_methods.cpp:231-232`), so item records (`0x0161`) were captured four
+bytes short and lost their last modifier. With the count included, 7 of 7 item records arrived whole,
+with 0, 1 and 2 modifiers. Captures made before the fix are missing those bytes.
