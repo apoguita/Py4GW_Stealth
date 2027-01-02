@@ -1158,6 +1158,8 @@ def observer_size() -> int:
 #: Where the packet stub finds the packet after ``pushad``: 32 bytes of pushed registers and the
 #: four-byte return address the client's dispatcher left on top of its argument.
 _PACKET_ARGUMENT_OFFSET = _OBSERVER_BLOCK_OFFSET
+#: The caller's return address, the word under the packet argument.
+_PACKET_RETURN_OFFSET = _PACKET_ARGUMENT_OFFSET - 4
 
 #: ``ret`` — the packet handler is ``__cdecl`` (``stoc_methods.cpp:7``), so the **caller** cleans the
 #: stack. The observer's ``ret 0xC`` would eat the client's return address here, because this stub
@@ -1211,6 +1213,22 @@ def _emit_packet_capture(code: _Code, capture: PacketCapture) -> None:
     was wrong (``:68-79``), and there is no exception handler here to catch a read past a packet.
     """
 
+    # When the caller is the client's own decoder, the packet is its buffer and its write cursor is
+    # the end of the message: the size is read and not computed. The return address says so. Any other
+    # caller - a script emulating a packet, another runtime chaining - is walked below, and nothing
+    # beside its packet is read.
+    if capture.decoder_return:
+        code.emit(_cmp_mem_imm32(_ESP, _PACKET_RETURN_OFFSET, capture.decoder_return))
+        code.jcc(_JNE, "capture_walk")
+        code.emit(_mov_r32_mem(_EAX, _ESI, capture.cursor_displacement))
+        code.emit(_sub_r32_r32(_EAX, _ESI))
+        code.emit(_cmp_r32_imm32(_EAX, PACKET_BASE_SIZE))
+        code.jcc(_JB, "capture_walk")
+        code.emit(_cmp_r32_imm32(_EAX, K_MAX_COMPUTED_PACKET_BYTES))
+        code.jcc(_JA, "capture_walk")
+        code.jump("capture_sized")
+        code.label("capture_walk")
+
     if capture.has_nested_struct:
         code.emit(_mov_r32_mem(_EAX, _ESI, capture.repeat_offset))
         # A repeat count past native's ceiling is the walk failing, and native answers with the size
@@ -1229,6 +1247,8 @@ def _emit_packet_capture(code: _Code, capture: PacketCapture) -> None:
     else:
         code.emit(_mov_r32_imm32(_EAX, capture.fixed_bytes))
 
+    if capture.decoder_return:
+        code.label("capture_sized")
     code.emit(_mov_mem_r32(_EDI, EVENT_OFFSET["arg1"], _EAX))
 
     code.emit(_mov_r32_r32(_ECX, _EAX))

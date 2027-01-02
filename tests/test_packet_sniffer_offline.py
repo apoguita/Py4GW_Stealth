@@ -453,6 +453,54 @@ class CaptureStubTests(unittest.TestCase):
             self.assertEqual(call(packet.address), 1)
         return block.event(block.header().event_taken % sb.EVENT_DEPTH)
 
+    def from_decoder(self, block: _Block, cursor_past: int, called_from_decoder: bool = True):
+        """Run the stub as the client's decoder does: from a known address, cursor beside the packet.
+
+        The packet is a header, one word, the element count and two elements, 20 bytes; the walk gives
+        20 and the cursor is set ``cursor_past`` bytes past the packet's start.
+        """
+
+        memory = _Buffer(ctypes.create_string_buffer(600))
+        packet = memory.address + 64
+        body = struct.pack("<5I", self.HEADER, 0xAA, 2, 0x11111111, 0x22222222)
+        memory.write(64, body + bytes(44))
+        memory.write(0, struct.pack("<I", packet + cursor_past))
+        # push dword [esp+4]; mov eax, stub; call eax; add esp, 4; ret
+        with _Code(bytes(15)) as caller:
+            capture = sb.PacketCapture(
+                fixed_bytes=12,
+                nested_stride=4,
+                repeat_offset=8,
+                decoder_return=caller.address + (11 if called_from_decoder else 0),
+                cursor_displacement=-64,
+            )
+            code = payload.build_packet_stub(block.address, self.HEADER, 0, 0, capture=capture)
+            with _Code(code) as stub:
+                thunk = (
+                    b"\xff\x74\x24\x04\xb8"
+                    + struct.pack("<I", stub.address)
+                    + b"\xff\xd0\x83\xc4\x04\xc3"
+                )
+                ctypes.memmove(caller.address, thunk, len(thunk))
+                call = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)(caller.address)
+                self.assertEqual(call(packet), 1)
+        return block.event(block.header().event_taken % sb.EVENT_DEPTH)
+
+    def test_the_decoders_cursor_gives_the_size(self) -> None:
+        # a cursor that disagrees with the walk shows which of the two was used
+        event = self.from_decoder(_Block(), 28)
+        self.assertEqual(event.arg1, 28)
+        self.assertEqual(len(event.capture), 28)
+
+    def test_another_caller_is_walked(self) -> None:
+        event = self.from_decoder(_Block(), 28, called_from_decoder=False)
+        self.assertEqual(event.arg1, 20)
+
+    def test_a_cursor_that_makes_no_sense_is_walked(self) -> None:
+        for past in (0, -8, sb.K_MAX_COMPUTED_PACKET_BYTES + 4):
+            with self.subTest(past=past):
+                self.assertEqual(self.from_decoder(_Block(), past).arg1, 20)
+
     def outbound(self, block: _Block, size: int, packet: _Buffer) -> sb.BlockHeader:
         """Run the send capture the way the hooker's stub calls it.
 
