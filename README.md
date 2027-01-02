@@ -507,3 +507,10 @@ are still the gap — the callback kinds cover what the
 two hooks report, and no ported context consumes either yet — which is why a member
 needing its source's callback is not ported yet rather than returning a value.
 
+
+## Packet sniffer: inbound capture limit
+
+Observed 2027-01-02 in recordings from client build 39167. The 512-byte inbound limit, copied from
+native (`kMaxStoCPacketBuffer`), cut content from longer messages: 781 of 1,614 clipped map file lists
+(`0x0197`, 1032 bytes) were missing part of the list, and the last of the five lists in `0x0094` (664
+bytes) was never captured. The limit is now 4096, the room an event record already has.
